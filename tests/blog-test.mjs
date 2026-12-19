@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {collectPosts,getPosts} from '../lib/blog.js';
+import {onRequestGet} from '../functions/api/latest-posts.js';
+let calls=0, fail=false, allFail=false, saved;
+const item=(id,n)=>`<item><title>Test ${n} &amp; car</title><link>https://blog.naver.com/${id}/${n}</link><pubDate>${new Date(Date.UTC(2026,11,n)).toUTCString()}</pubDate></item>`;
+globalThis.fetch=async url=>{calls++;const id=url.includes('cyk2410')?'cyk2410':'sjykmk1031';if(allFail||(fail&&id==='cyk2410'))return new Response('',{status:503});return new Response('<rss>'+ (id==='cyk2410'?[1,3,5,7]:[2,4,6,8,8]).map(n=>item(id,n)).join('')+'</rss>')};
+const ctx={request:new Request('https://example.com/')};
+let r=await collectPosts();assert.equal(r.posts.length,6);assert.deepEqual(r.posts.map(p=>Number(p.link.split('/').pop())),[8,7,6,5,4,3]);assert.match(r.posts[0].title,/& car/);console.log('PASS merge, sort, deduplicate, decode');
+globalThis.caches={default:{match:async()=>saved?new Response(JSON.stringify(saved)):undefined,put:async(k,v)=>{saved=await v.json()}}};
+await getPosts(ctx);let before=calls;await getPosts(ctx);assert.equal(calls,before);console.log('PASS cache reuse');
+saved.updatedAt='2020-01-01';fail=true;r=await getPosts(ctx);assert.equal(r.stale,true);assert.equal(r.posts.length,6);console.log('PASS stale fallback');
+saved=undefined;r=await getPosts(ctx);assert.equal(r.posts.length,4);assert.equal(r.warnings.length,1);console.log('PASS partial failure');
+allFail=true;r=await onRequestGet(ctx);assert.equal(r.status,503);console.log('PASS total failure');
+delete globalThis.caches;allFail=false;fail=false;r=await getPosts(ctx);assert.equal(r.posts.length,6);console.log('PASS no cache binding');
